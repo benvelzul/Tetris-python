@@ -1,0 +1,751 @@
+import pygame
+import random
+import sys
+import pandas as pd
+import os
+from datetime import datetime
+
+# Initialize Pygame
+pygame.init()
+
+# Constants
+GRID_WIDTH = 10
+GRID_HEIGHT = 20
+CELL_SIZE = 30
+GRID_X_OFFSET = 50
+GRID_Y_OFFSET = 50
+SCREEN_WIDTH = GRID_WIDTH * CELL_SIZE + GRID_X_OFFSET * 2 + 250
+SCREEN_HEIGHT = GRID_HEIGHT * CELL_SIZE + GRID_Y_OFFSET * 2
+FPS = 60
+
+# Colors
+BLACK = (20, 20, 20)
+WHITE = (255, 255, 255)
+CYAN = (0, 255, 255)
+BLUE = (0, 0, 255)
+ORANGE = (255, 165, 0)
+YELLOW = (255, 255, 0)
+GREEN = (0, 255, 0)
+PURPLE = (128, 0, 128)
+RED = (255, 0, 0)
+GRAY = (200, 200, 200)
+DARK_GRAY = (50, 50, 50)
+GOLD = (255, 215, 0)
+
+# Tetromino shapes
+TETROMINOES = {
+    'I': [
+        ['.....',
+         '..#..',
+         '..#..',
+         '..#..',
+         '..#..'],
+        ['.....',
+         '.....',
+         '####.',
+         '.....',
+         '.....']
+    ],
+    'O': [
+        ['.....',
+         '.....',
+         '.##..',
+         '.##..',
+         '.....']
+    ],
+    'T': [
+        ['.....',
+         '.....',
+         '.#...',
+         '###..',
+         '.....'],
+        ['.....',
+         '.....',
+         '.#...',
+         '.##..',
+         '.#...'],
+        ['.....',
+         '.....',
+         '.....',
+         '###..',
+         '.#...'],
+        ['.....',
+         '.....',
+         '.#...',
+         '##...',
+         '.#...']
+    ],
+    'S': [
+        ['.....',
+         '.....',
+         '.##..',
+         '##...',
+         '.....'],
+        ['.....',
+         '.#...',
+         '.##..',
+         '..#..',
+         '.....']
+    ],
+    'Z': [
+        ['.....',
+         '.....',
+         '##...',
+         '.##..',
+         '.....'],
+        ['.....',
+         '..#..',
+         '.##..',
+         '.#...',
+         '.....']
+    ],
+    'J': [
+        ['.....',
+         '.##..',
+         '.#...',
+         '.#...',
+         '.....'],
+        ['.....',
+         '.....',
+         '.....',
+         '###..',
+         '..#..'],
+        ['.....',
+         '.#...',
+         '.#...',
+         '##...',
+         '.....'],
+        ['.....',
+         '#....',
+         '###..',
+         '.....',
+         '.....']
+    ],
+    'L': [
+        ['.....',
+         '..#..',
+         '..#..',
+         '..##.',
+         '.....'],
+        ['.....',
+         '.....',
+         '###..',
+         '#....',
+         '.....'],
+        ['.....',
+         '##...',
+         '.#...',
+         '.#...',
+         '.....'],
+        ['.....',
+         '.....',
+         '..#..',
+         '###..',
+         '.....']
+    ]
+}
+
+# Tetromino colors
+TETROMINO_COLORS = {
+    'I': CYAN,
+    'O': YELLOW,
+    'T': PURPLE,
+    'S': GREEN,
+    'Z': RED,
+    'J': BLUE,
+    'L': ORANGE
+}
+
+class Tetromino:
+    def __init__(self, shape, x, y):
+        self.shape = shape
+        self.x = x
+        self.y = y
+        self.rotation = 0
+        self.color = TETROMINO_COLORS[shape]
+    
+    def get_rotated_shape(self):
+        return TETROMINOES[self.shape][self.rotation % len(TETROMINOES[self.shape])]
+    
+    def get_cells(self):
+        cells = []
+        shape = self.get_rotated_shape()
+        for row_idx, row in enumerate(shape):
+            for col_idx, cell in enumerate(row):
+                if cell == '#':
+                    cells.append((self.x + col_idx, self.y + row_idx))
+        return cells
+    
+    def rotate(self):
+        self.rotation = (self.rotation + 1) % len(TETROMINOES[self.shape])
+    
+    def move(self, dx, dy):
+        self.x += dx
+        self.y += dy
+
+class HighscoreManager:
+    def __init__(self, filename="tetris_highscores.csv"):
+        self.filename = filename
+        self.create_highscore_file()
+    
+    def create_highscore_file(self):
+        """Create highscore CSV file if it doesn't exist"""
+        if not os.path.exists(self.filename):
+            try:
+                data = {
+                    'Rank': [],
+                    'Score': [],
+                    'Level': [],
+                    'Lines': [],
+                    'Date': []
+                }
+                df = pd.DataFrame(data)
+                df.to_csv(self.filename, index=False)
+                print(f"Created new {self.filename} file")
+            except Exception as e:
+                print(f"Error creating highscores file: {e}")
+    
+    def add_score(self, score, level, lines):
+        """Add a new score to the highscores"""
+        try:
+            # Load existing scores
+            df = pd.read_csv(self.filename)
+            
+            # Create new score entry
+            new_score = {
+                'Rank': 0,  # Will be updated after sorting
+                'Score': score,
+                'Level': level,
+                'Lines': lines,
+                'Date': datetime.now().strftime("%Y-%m-%d %H:%M")
+            }
+            
+            # Add new score
+            new_row = pd.DataFrame([new_score])
+            df = pd.concat([df, new_row], ignore_index=True)
+            
+            # Sort by score (descending)
+            df = df.sort_values('Score', ascending=False)
+            
+            # Keep only top 10 scores
+            df = df.head(10)
+            
+            # Update ranks
+            df['Rank'] = range(1, len(df) + 1)
+            
+            # Save back to file
+            df.to_csv(self.filename, index=False)
+            
+            # Return the rank of the new score (0 if not in top 10)
+            new_score_rank = 0
+            for index, row in df.iterrows():
+                if (row['Score'] == score and 
+                    row['Level'] == level and 
+                    row['Lines'] == lines and 
+                    row['Date'] == new_score['Date']):
+                    new_score_rank = row['Rank']
+                    break
+            
+            return new_score_rank
+            
+        except Exception as e:
+            print(f"Error adding score: {e}")
+            return 0
+    
+    def get_highscores(self, limit=10):
+        """Get top highscores"""
+        try:
+            df = pd.read_csv(self.filename)
+            if len(df) == 0:
+                return []
+            
+            # Sort by score and return top scores
+            df = df.sort_values('Score', ascending=False).head(limit)
+            return df.to_dict('records')
+        except Exception as e:
+            print(f"Error loading highscores: {e}")
+            return []
+    
+    def get_best_score(self):
+        """Get the highest score"""
+        try:
+            df = pd.read_csv(self.filename)
+            if len(df) == 0:
+                return 0
+            return df['Score'].max()
+        except Exception as e:
+            print(f"Error getting best score: {e}")
+            return 0
+
+class TetrisGame:
+    def __init__(self):
+        self.screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
+        pygame.display.set_caption("Tetris - With Highscores")
+        self.clock = pygame.time.Clock()
+        self.font = pygame.font.Font(None, 36)
+        self.small_font = pygame.font.Font(None, 24)
+        self.tiny_font = pygame.font.Font(None, 18)
+        
+        # Highscore system
+        self.highscore_manager = HighscoreManager()
+        self.best_score = self.highscore_manager.get_best_score()
+        self.new_highscore_rank = 0
+        self.show_highscores = False
+        
+        # Game state
+        self.grid = [[BLACK for _ in range(GRID_WIDTH)] for _ in range(GRID_HEIGHT)]
+        self.current_piece = None
+        self.next_piece = None
+        self.score = 0
+        self.level = 1
+        self.lines_cleared = 0
+        self.fall_time = 0
+        self.fall_speed = 500  # milliseconds
+        self.game_over = False
+        self.paused = False
+        
+        # Generate first pieces
+        self.spawn_piece()
+        self.next_piece = self.get_random_piece()
+    
+    def get_random_piece(self):
+        shape = random.choice(list(TETROMINOES.keys()))
+        return Tetromino(shape, GRID_WIDTH // 2 - 2, 0)
+    
+    def spawn_piece(self):
+        if self.next_piece:
+            self.current_piece = self.next_piece
+            self.next_piece = self.get_random_piece()
+        else:
+            self.current_piece = self.get_random_piece()
+        
+        # Check for game over
+        if self.check_collision(self.current_piece):
+            self.game_over = True
+            self.handle_game_over()
+    
+    def handle_game_over(self):
+        """Handle game over - save score and check for highscore"""
+        if self.score > 0:
+            rank = self.highscore_manager.add_score(self.score, self.level, self.lines_cleared)
+            self.new_highscore_rank = rank
+            
+            # Update best score
+            self.best_score = self.highscore_manager.get_best_score()
+    
+    def check_collision(self, piece, dx=0, dy=0):
+        for x, y in piece.get_cells():
+            new_x, new_y = x + dx, y + dy
+            
+            # Check boundaries
+            if new_x < 0 or new_x >= GRID_WIDTH or new_y >= GRID_HEIGHT:
+                return True
+            
+            # Check collision with placed pieces
+            if new_y >= 0 and self.grid[new_y][new_x] != BLACK:
+                return True
+        
+        return False
+    
+    def place_piece(self, piece):
+        for x, y in piece.get_cells():
+            if y >= 0:  # Only place cells that are visible
+                self.grid[y][x] = piece.color
+        
+        # Check for completed lines
+        self.clear_lines()
+        
+        # Spawn new piece
+        self.spawn_piece()
+    
+    def clear_lines(self):
+        lines_to_clear = []
+        
+        # Find completed lines
+        for y in range(GRID_HEIGHT):
+            if all(cell != BLACK for cell in self.grid[y]):
+                lines_to_clear.append(y)
+        
+        # Clear completed lines
+        for y in lines_to_clear:
+            del self.grid[y]
+            self.grid.insert(0, [BLACK for _ in range(GRID_WIDTH)])
+        
+        # Update score and level
+        if lines_to_clear:
+            lines_cleared = len(lines_to_clear)
+            self.lines_cleared += lines_cleared
+            
+            # Scoring system
+            score_values = {1: 100, 2: 300, 3: 500, 4: 800}
+            self.score += score_values.get(lines_cleared, 0) * self.level
+            
+            # Level up every 10 lines
+            new_level = self.lines_cleared // 10 + 1
+            if new_level > self.level:
+                self.level = new_level
+                self.fall_speed = max(50, 500 - (self.level - 1) * 50)
+    
+    def rotate_piece(self):
+        if self.current_piece:
+            original_rotation = self.current_piece.rotation
+            self.current_piece.rotate()
+            
+            # Check if rotation is valid
+            if self.check_collision(self.current_piece):
+                # Try wall kicks
+                kicks = [(0, 0), (-1, 0), (1, 0), (0, -1), (-1, -1), (1, -1)]
+                valid_rotation = False
+                
+                for dx, dy in kicks:
+                    if not self.check_collision(self.current_piece, dx, dy):
+                        self.current_piece.move(dx, dy)
+                        valid_rotation = True
+                        break
+                
+                if not valid_rotation:
+                    self.current_piece.rotation = original_rotation
+    
+    def move_piece(self, dx, dy):
+        if self.current_piece and not self.check_collision(self.current_piece, dx, dy):
+            self.current_piece.move(dx, dy)
+            return True
+        return False
+    
+    def hard_drop(self):
+        if self.current_piece:
+            while not self.check_collision(self.current_piece, 0, 1):
+                self.current_piece.move(0, 1)
+                self.score += 2  # Bonus points for hard drop
+            self.place_piece(self.current_piece)
+    
+    def update(self, dt):
+        if self.game_over or self.paused or self.show_highscores:
+            return
+        
+        self.fall_time += dt
+        
+        if self.fall_time >= self.fall_speed:
+            if not self.move_piece(0, 1):
+                self.place_piece(self.current_piece)
+            self.fall_time = 0
+    
+    def handle_input(self, event):
+        if event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_h:
+                self.show_highscores = not self.show_highscores
+                return
+            
+            if self.show_highscores:
+                return
+            
+            if self.game_over:
+                if event.key == pygame.K_r:
+                    self.reset_game()
+                return
+            
+            if event.key == pygame.K_p:
+                self.paused = not self.paused
+            elif not self.paused:
+                if event.key == pygame.K_LEFT:
+                    self.move_piece(-1, 0)
+                elif event.key == pygame.K_RIGHT:
+                    self.move_piece(1, 0)
+                elif event.key == pygame.K_DOWN:
+                    if self.move_piece(0, 1):
+                        self.score += 1  # Bonus point for soft drop
+                elif event.key == pygame.K_UP:
+                    self.rotate_piece()
+                elif event.key == pygame.K_SPACE:
+                    self.hard_drop()
+    
+    def reset_game(self):
+        self.grid = [[BLACK for _ in range(GRID_WIDTH)] for _ in range(GRID_HEIGHT)]
+        self.current_piece = None
+        self.next_piece = None
+        self.score = 0
+        self.level = 1
+        self.lines_cleared = 0
+        self.fall_time = 0
+        self.fall_speed = 500
+        self.game_over = False
+        self.paused = False
+        self.new_highscore_rank = 0
+        self.show_highscores = False
+        
+        self.spawn_piece()
+        self.next_piece = self.get_random_piece()
+    
+    def draw_grid(self):
+        # Draw the game grid
+        for y in range(GRID_HEIGHT):
+            for x in range(GRID_WIDTH):
+                rect = pygame.Rect(
+                    GRID_X_OFFSET + x * CELL_SIZE,
+                    GRID_Y_OFFSET + y * CELL_SIZE,
+                    CELL_SIZE,
+                    CELL_SIZE
+                )
+                
+                # Draw cell
+                pygame.draw.rect(self.screen, self.grid[y][x], rect)
+                pygame.draw.rect(self.screen, GRAY, rect, 1)
+    
+    def draw_piece(self, piece, offset_x=0, offset_y=0):
+        if piece:
+            for x, y in piece.get_cells():
+                if y >= 0:  # Only draw visible cells
+                    rect = pygame.Rect(
+                        GRID_X_OFFSET + (x + offset_x) * CELL_SIZE,
+                        GRID_Y_OFFSET + (y + offset_y) * CELL_SIZE,
+                        CELL_SIZE,
+                        CELL_SIZE
+                    )
+                    pygame.draw.rect(self.screen, piece.color, rect)
+                    pygame.draw.rect(self.screen, WHITE, rect, 2)
+    
+    def draw_ghost_piece(self):
+        if self.current_piece:
+            # Create a copy of the current piece
+            ghost_piece = Tetromino(self.current_piece.shape, self.current_piece.x, self.current_piece.y)
+            ghost_piece.rotation = self.current_piece.rotation
+            
+            # Drop it to the bottom
+            while not self.check_collision(ghost_piece, 0, 1):
+                ghost_piece.move(0, 1)
+            
+            # Draw ghost piece with transparency effect
+            for x, y in ghost_piece.get_cells():
+                if y >= 0:
+                    rect = pygame.Rect(
+                        GRID_X_OFFSET + x * CELL_SIZE,
+                        GRID_Y_OFFSET + y * CELL_SIZE,
+                        CELL_SIZE,
+                        CELL_SIZE
+                    )
+                    pygame.draw.rect(self.screen, DARK_GRAY, rect, 2)
+    
+    def draw_next_piece(self):
+        # Draw next piece preview
+        next_x = GRID_X_OFFSET + GRID_WIDTH * CELL_SIZE + 20
+        next_y = GRID_Y_OFFSET + 50
+        
+        text = self.font.render("NEXT", True, WHITE)
+        self.screen.blit(text, (next_x, next_y - 30))
+        
+        if self.next_piece:
+            # Draw preview box
+            preview_rect = pygame.Rect(next_x, next_y, 5 * 20, 5 * 20)
+            pygame.draw.rect(self.screen, BLACK, preview_rect)
+            pygame.draw.rect(self.screen, WHITE, preview_rect, 2)
+            
+            # Draw next piece
+            shape = self.next_piece.get_rotated_shape()
+            for row_idx, row in enumerate(shape):
+                for col_idx, cell in enumerate(row):
+                    if cell == '#':
+                        rect = pygame.Rect(
+                            next_x + col_idx * 20,
+                            next_y + row_idx * 20,
+                            20,
+                            20
+                        )
+                        pygame.draw.rect(self.screen, self.next_piece.color, rect)
+                        pygame.draw.rect(self.screen, WHITE, rect, 1)
+    
+    def draw_ui(self):
+        ui_x = GRID_X_OFFSET + GRID_WIDTH * CELL_SIZE + 20
+        ui_y = GRID_Y_OFFSET + 200
+        
+        # Score
+        score_text = self.font.render(f"SCORE", True, WHITE)
+        score_value = self.font.render(f"{self.score}", True, WHITE)
+        self.screen.blit(score_text, (ui_x, ui_y))
+        self.screen.blit(score_value, (ui_x, ui_y + 30))
+        
+        # Best Score
+        best_text = self.small_font.render(f"BEST: {self.best_score}", True, GOLD)
+        self.screen.blit(best_text, (ui_x, ui_y + 60))
+        
+        # Level
+        level_text = self.font.render(f"LEVEL", True, WHITE)
+        level_value = self.font.render(f"{self.level}", True, WHITE)
+        self.screen.blit(level_text, (ui_x, ui_y + 100))
+        self.screen.blit(level_value, (ui_x, ui_y + 130))
+        
+        # Lines
+        lines_text = self.font.render(f"LINES", True, WHITE)
+        lines_value = self.font.render(f"{self.lines_cleared}", True, WHITE)
+        self.screen.blit(lines_text, (ui_x, ui_y + 170))
+        self.screen.blit(lines_value, (ui_x, ui_y + 200))
+        
+        # Controls
+        controls_y = ui_y + 250
+        controls = [
+            "CONTROLS:",
+            "← → Move",
+            "↓ Soft Drop",
+            "↑ Rotate",
+            "Space Hard Drop",
+            "P Pause",
+            "H Highscores"
+        ]
+        
+        for i, control in enumerate(controls):
+            font = self.font if i == 0 else self.small_font
+            color = WHITE if i == 0 else GRAY
+            text = font.render(control, True, color)
+            self.screen.blit(text, (ui_x, controls_y + i * 25))
+    
+    def draw_highscores(self):
+        """Draw the highscores screen"""
+        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
+        overlay.set_alpha(200)
+        overlay.fill(BLACK)
+        self.screen.blit(overlay, (0, 0))
+        
+        # Title
+        title_text = self.font.render("HIGH SCORES", True, GOLD)
+        title_rect = title_text.get_rect(center=(SCREEN_WIDTH//2, 80))
+        self.screen.blit(title_text, title_rect)
+        
+        # Headers
+        headers_y = 120
+        header_text = self.small_font.render("RANK  SCORE    LEVEL  LINES  DATE", True, WHITE)
+        header_rect = header_text.get_rect(center=(SCREEN_WIDTH//2, headers_y))
+        self.screen.blit(header_text, header_rect)
+        
+        # Separator line
+        pygame.draw.line(self.screen, WHITE, 
+                        (SCREEN_WIDTH//2 - 150, headers_y + 15), 
+                        (SCREEN_WIDTH//2 + 150, headers_y + 15), 2)
+        
+        # Highscores
+        highscores = self.highscore_manager.get_highscores()
+        start_y = 150
+        
+        for i, score_data in enumerate(highscores):
+            y_pos = start_y + i * 30
+            
+            # Highlight if this is a new highscore
+            color = GOLD if (self.new_highscore_rank > 0 and 
+                           score_data['Rank'] == self.new_highscore_rank) else WHITE
+            
+            score_line = f"{score_data['Rank']:2d}    {score_data['Score']:6d}    {score_data['Level']:2d}     {score_data['Lines']:3d}   {score_data['Date']}"
+            score_text = self.tiny_font.render(score_line, True, color)
+            score_rect = score_text.get_rect(center=(SCREEN_WIDTH//2, y_pos))
+            self.screen.blit(score_text, score_rect)
+        
+        # Instructions
+        if len(highscores) == 0:
+            no_scores_text = self.small_font.render("No high scores yet!", True, GRAY)
+            no_scores_rect = no_scores_text.get_rect(center=(SCREEN_WIDTH//2, start_y))
+            self.screen.blit(no_scores_text, no_scores_rect)
+        
+        # New highscore message
+        if self.new_highscore_rank > 0:
+            congrats_text = self.small_font.render(f"NEW HIGH SCORE! Rank #{self.new_highscore_rank}!", True, GOLD)
+            congrats_rect = congrats_text.get_rect(center=(SCREEN_WIDTH//2, SCREEN_HEIGHT - 80))
+            self.screen.blit(congrats_text, congrats_rect)
+        
+        # Close instruction
+        close_text = self.small_font.render("Press H to close", True, WHITE)
+        close_rect = close_text.get_rect(center=(SCREEN_WIDTH//2, SCREEN_HEIGHT - 50))
+        self.screen.blit(close_text, close_rect)
+    
+    def draw_game_over(self):
+        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
+        overlay.set_alpha(128)
+        overlay.fill(BLACK)
+        self.screen.blit(overlay, (0, 0))
+        
+        game_over_text = self.font.render("GAME OVER", True, RED)
+        score_text = self.font.render(f"Final Score: {self.score}", True, WHITE)
+        
+        # Show highscore message if applicable
+        if self.new_highscore_rank > 0:
+            highscore_text = self.small_font.render(f"NEW HIGH SCORE! Rank #{self.new_highscore_rank}!", True, GOLD)
+        else:
+            highscore_text = self.small_font.render(f"Best Score: {self.best_score}", True, YELLOW)
+        
+        restart_text = self.small_font.render("Press R to restart or H for highscores", True, WHITE)
+        
+        game_over_rect = game_over_text.get_rect(center=(SCREEN_WIDTH//2, SCREEN_HEIGHT//2 - 60))
+        score_rect = score_text.get_rect(center=(SCREEN_WIDTH//2, SCREEN_HEIGHT//2 - 20))
+        highscore_rect = highscore_text.get_rect(center=(SCREEN_WIDTH//2, SCREEN_HEIGHT//2 + 10))
+        restart_rect = restart_text.get_rect(center=(SCREEN_WIDTH//2, SCREEN_HEIGHT//2 + 50))
+        
+        self.screen.blit(game_over_text, game_over_rect)
+        self.screen.blit(score_text, score_rect)
+        self.screen.blit(highscore_text, highscore_rect)
+        self.screen.blit(restart_text, restart_rect)
+    
+    def draw_pause(self):
+        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
+        overlay.set_alpha(128)
+        overlay.fill(BLACK)
+        self.screen.blit(overlay, (0, 0))
+        
+        pause_text = self.font.render("PAUSED", True, YELLOW)
+        continue_text = self.small_font.render("Press P to continue", True, WHITE)
+        
+        pause_rect = pause_text.get_rect(center=(SCREEN_WIDTH//2, SCREEN_HEIGHT//2))
+        continue_rect = continue_text.get_rect(center=(SCREEN_WIDTH//2, SCREEN_HEIGHT//2 + 50))
+        
+        self.screen.blit(pause_text, pause_rect)
+        self.screen.blit(continue_text, continue_rect)
+    
+    def draw(self):
+        self.screen.fill(BLACK)
+        
+        if self.show_highscores:
+            self.draw_highscores()
+            return
+        
+        # Draw game area border
+        border_rect = pygame.Rect(
+            GRID_X_OFFSET - 2,
+            GRID_Y_OFFSET - 2,
+            GRID_WIDTH * CELL_SIZE + 4,
+            GRID_HEIGHT * CELL_SIZE + 4
+        )
+        pygame.draw.rect(self.screen, WHITE, border_rect, 2)
+        
+        # Draw grid and pieces
+        self.draw_grid()
+        self.draw_ghost_piece()
+        self.draw_piece(self.current_piece)
+        
+        # Draw UI
+        self.draw_next_piece()
+        self.draw_ui()
+        
+        # Draw overlays
+        if self.paused:
+            self.draw_pause()
+        elif self.game_over:
+            self.draw_game_over()
+    
+    def run(self):
+        running = True
+        
+        while running:
+            dt = self.clock.tick(FPS)
+            
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    running = False
+                else:
+                    self.handle_input(event)
+            
+            self.update(dt)
+            self.draw()
+            pygame.display.flip()
+        
+        pygame.quit()
+        sys.exit()
+
+# Run the game
+if __name__ == "__main__":
+    game = TetrisGame()
+    game.run()
